@@ -46,4 +46,53 @@ function buildProxy(writeCache, object) {
 }
 ```
 Two things to call out here - first, we pass the writeCache down via the recursive call, so all writes to every part of the object tree will be stored in the same data structure. Second, if the property is in `writeCache`, we 
-return its value, even if it's a nested object. To see why this makes sense, imagine we did something like `myProxy.nestedProp = {somethingNew: "I'm new!"}`. Now `nestedProp` contains a new object - and since we just created that object, there's no way it can be a part of the original object tree.
+return its value, even if it's a nested object. To see why this makes sense, imagine we did something like `myProxy.nestedProp = {somethingNew: "I'm new!"}`. Now `nestedProp` contains a new object - and since we just created that object, there's no way it can be a part of the original object tree. Therefore we can modify it with impunity - we don't need to store any of those updates in the writeCache. Therefore, no proxy. 
+
+> Quick side note - there's an edge case we have to consider here, and that's assigning parts of the object tree  
+> to other parts of the object tree, as in `myProxy.nestedProp2 = myProxy.nestedProp`. In this case `nestedProp2`
+> _does_ refer to something in the object graph, but things work out because nestedProp is stored in the writeCache
+> _still wrapped in its proxy_. The only adjustment we need to make is to remove the proxy from the object when 
+> applying the writes later on.
+
+You may have guessed what the next problem is - we key our cache based on the properties that our proxies give us during `get` and `set` calls, but the proxies don't have any knowledge of the rest of the object graph. This means that `myProxy.prop1` and `myProxy.nestedProp.prop1` will both look for `prop1` in the write cache. If you noticed the problem, you probably notice the solution as well - pass a prefix down through the factory method and use that 
+to qualify the property names:
+
+```javascript
+function buildProxy(writeCache, object, prefix) {
+    return new Proxy(object, {
+        get(target, property, receiver) {
+            const qualifiedProp = prefix + '.' + property;
+            if (qualifiedProp in writeCache) {
+                return writeCache[qualifiedProp];
+            } else if (typeof target[property] === 'object') {
+                return buildProxy(writeCache, target[property], qualifiedProp);
+            } else {
+                return target[property];
+            }
+        },
+        set ...
+    });
+}
+```
+Cool, now the keys are unique. At this point we've got enough sketched out to start running test cases, at which point we encounter our next challenge - arrays.
+
+It would be great for our purposes if arrays in javascript were modeled entirely in terms of objects - and they _almost_ are. Indexed properties are simply keyed by their number, so if `myArray` is in a proxy `myArray[1]` would be intercepted by `set()`. That's great; it means a lot of our work so far carries over. However, there are tricky things that the runtime does to update the `length` property of an array when the array is modified. Since it's a property, length is not dynamic, and since we're intercepting writes to the array the runtime will never actually update the length property for us; we have to do it ourselves, whenever we set a property on the array:
+
+```javascript
+const writeCache = {};
+return new Proxy(object, {
+    get ... ,
+    set(target, property, value, receiver) {
+        writeCache[prefix + '.' + property] = value;
+         
+        if (Array.isArray(target)) {
+            // guarantees that length is updated correctly when we set an 
+            // integral property on the array, and that the correct elements 
+            // are removed when we set the length of the array.
+            maintainArrayInvariant(writeCache, target, property, value);
+        }        
+
+        return true;
+    }
+});
+```
