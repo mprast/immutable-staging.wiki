@@ -79,20 +79,42 @@ Cool, now the keys are unique. At this point we've got enough sketched out to st
 It would be great for our purposes if arrays in javascript were modeled entirely in terms of objects - and they _almost_ are. Indexed properties are simply keyed by their number, so if `myArray` is in a proxy `myArray[1]` would be intercepted by `get()`. That's great; it means a lot of our work so far carries over. However, there are tricky things that the runtime does to update the `length` property of an array when the array is modified. Since it's a property, length is not dynamic, and since we're intercepting writes to the array the runtime will never actually update the length property for us; we have to do it ourselves, whenever we set a property on the array:
 
 ```javascript
-const writeCache = {};
-return new Proxy(object, {
-    get ... ,
-    set(target, property, value, receiver) {
-        writeCache[prefix + '.' + property] = value;
+function buildProxy(writeCache, object, prefix) {
+    return new Proxy(object, {
+        get ... ,
+        set(target, property, value, receiver) {
+            writeCache[prefix + '.' + property] = value;
          
-        if (Array.isArray(target)) {
-            // guarantees that length is updated correctly when we set an 
-            // integral property on the array, and that the correct elements 
-            // are removed when we set the length of the array.
-            maintainArrayInvariant(writeCache, target, property, value);
-        }        
+            if (Array.isArray(target)) {
+                // guarantees that length is updated correctly when we set an 
+                // integral property on the array, and that the correct elements 
+                // are removed when we set the length of the array.
+                maintainArrayInvariant(writeCache, target, property, value);
+            }        
 
-        return true;
-    }
-});
+            return true;
+        }
+    });
+}
+```
+This is enough to simulate the correct behavior for arrays when we use simple bracket syntax to read from and write to our proxies. But there's another way to interact with arrays, and that's to use the utility functions on Array.prototype. What happens when we want to use `push()` or `filter()`? This problem is not unique to arrays, of course, so it's worth solving. What we want to do is capture writes to `this` from within the body of any function. `bind()` comes to the rescue:
+
+```javascript
+function buildProxy(writeCache, object, prefix) {
+    return new Proxy(object, {
+        get(target, property, receiver) {
+            const qualifiedProp = prefix + '.' + property;
+            if (qualifiedProp in writeCache) {
+                return writeCache[qualifiedProp];
+            } else if (typeof target[property] === 'object') {
+                return buildProxy(writeCache, target[property], qualifiedProp);
+            } else if (typeof target[property] === 'function') {
+                return target[property].bind(receiver);
+            } else {
+                return target[property];
+            }
+        },
+        set ...
+    });
+}
 ```
