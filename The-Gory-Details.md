@@ -76,7 +76,7 @@ function buildProxy(writeCache, object, prefix) {
 ```
 Cool, now the keys are unique. At this point we've got enough sketched out to start running test cases, at which point we encounter our next challenge - arrays.
 
-It would be great for our purposes if arrays in javascript were modeled entirely in terms of objects - and they _almost_ are. Indexed properties are simply keyed by their number, so if `myArray` is in a proxy `myArray[1]` would be intercepted by `set()`. That's great; it means a lot of our work so far carries over. However, there are tricky things that the runtime does to update the `length` property of an array when the array is modified. Since it's a property, length is not dynamic, and since we're intercepting writes to the array the runtime will never actually update the length property for us; we have to do it ourselves, whenever we set a property on the array:
+It would be great for our purposes if arrays in javascript were modeled entirely in terms of objects - and they _almost_ are. Indexed properties are simply keyed by their number, so if `myArray` is in a proxy `myArray[1]` would be intercepted by `get()`. That's great; it means a lot of our work so far carries over. However, there are tricky things that the runtime does to update the `length` property of an array when the array is modified. Since it's a property, length is not dynamic, and since we're intercepting writes to the array the runtime will never actually update the length property for us; we have to do it ourselves, whenever we set a property on the array:
 
 ```javascript
 const writeCache = {};
