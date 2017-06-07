@@ -109,6 +109,8 @@ function buildProxy(writeCache, object, prefix) {
             } else if (typeof target[property] === 'object') {
                 return buildProxy(writeCache, target[property], qualifiedProp);
             } else if (typeof target[property] === 'function') {
+                // 'receiver is set to the proxy that received the message - *not* 
+                // the wrapped object.
                 return target[property].bind(receiver);
             } else {
                 return target[property];
@@ -118,3 +120,14 @@ function buildProxy(writeCache, object, prefix) {
     });
 }
 ```
+Now we have a full-featured solution that will capture writes while preserving normal object behavior...at least for trees of objects. This won't work for object DAGs though. Consider the case in which we have something like
+
+```javascript
+const nested = {message: "I am the tip of the diamond"}
+const dag = {
+    referenceOne: nested,
+    referenceTwo: nested
+}
+```
+
+Let's say we then intercept a write of the form `dag.referenceOne.message = "I'm new!". Then we'll store that write in the cache under the key `dag.referenceOne.message`. This means that when the time comes to apply the writes and create a new object graph, we'll know that we need to make a new object `{message: "I'm new!"}` and make sure that `dag.referenceOne` points to it in the final graph. However, `dag.referenceTwo` also needs to point to this new object, but we have no way of knowing that from the write cache. If we wanted to keep using qualified prop names to key the cache, the key for a particular write would have to be an array of _all_ the qualified names that refer to the written property. We'd end up needing to do a lot of object reference comparisons to figure out whether to put two property names in the same key. We can accomplish the same thing a bit more cleanly by abandoning string keys and keying on object references themselves, using a [WeakMap](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/WeakMap). 
