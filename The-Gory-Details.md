@@ -148,4 +148,49 @@ dag.newKey = 123;
 ```
 `writeCache[r2]` would be `{newKey: 123, referenceOne: {newMessage: "I'm new!"}}`, and `writeCache[r1]` wouldn't exist. 
 
-The essential difficulty in supporting DAGs is that nodes may have multiple parents, and keying on the object reference makes sense since it's the only identifier guaranteed to be consistent across all parents. There's a piece we haven't filled in yet (the last one; we're almost there!) and that's using the captured writes to construct a new object graph from the old.
+The essential difficulty in supporting DAGs is that nodes may have multiple parents, and keying on the object reference makes sense since it's the only identifier guaranteed to be consistent across all parents. There's a piece we haven't filled in yet (the last one; we're almost there!) and that's using the captured writes to construct a new object graph from the old. The objects we want to change are the keys of our writeCache, the challenge is finding them in the graph. The simplest solution is just to walk the tree (although there's probably a more efficient way), applying the patches as we go. Important to note here that the object tree may _change_ as a result of applying the patches (i.e. if we added an edge from one node to another), so we want to make sure to apply the patch before we recurse. Now we have a good start:
+
+```javascript
+function applyWrites(object, writeCache) {
+    const patched = Object.assign({}, object, writeCache[object]);
+    Object.getOwnPropertyNames(patched).forEach((property) => {
+        if (typeof patched[property] === "object") {
+            patched[property] = applyWrites(patched[property], writeCache);
+        }
+    });
+    return patched;
+}
+```
+
+Two final modifications - 1) applyWrites is a pure function, so we should memoize it, and 2) to achieve correct behavior we need to only duplicate an object if it actually changes. So now we have:
+
+```javascript
+function applyWrites(object, writeCache, applied) {
+    const objectPatch = writeCache[object] || {};
+    const patched = Object.assign({}, object, objectPatch);
+
+    Object.getOwnPropertyNames(patched).forEach((property) => {
+        if (typeof patched[property] === "object") {
+            if (!(patched[property] in applied)) {
+               applyWrites(patched[property], writeCache, applied)
+            }
+
+            if (patched[property] !== applied[patched[property]]) {
+                objectPatch[property] = applied[patched[property]];
+            }
+        }
+    });
+
+    const retObj;
+    if (Object.keys(objectPatch).length === 0){
+        retObj = object;
+    } else {
+        retObj = Object.assign({}, object, objectPatch);
+    }
+
+    applied[object] = retObj;
+    return retObj;
+}
+```
+
+Apart from some errata around things like array handling, this is the `immutable-staging` source as it stands.
