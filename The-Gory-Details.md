@@ -139,7 +139,7 @@ dag.referenceOne.message = "I'm new!";
 dag.newKey = 123;
 ```
 
-And if `r1` and `r2` `===` `dag.referenceOne` and `dag`, respectively, we can expect `writeCache[r1]` to be `{message: "I'm new!"}` and `writeCache[r2]` to be `{newKey: 123}`. As before, we only track writes to objects in the _original_ graph, so if we did
+And if `r1` and `r2` `===` `dag.referenceOne` and `dag`, respectively, we can expect `writeCache[r1]` to be `{message: "I'm new!"}` and `writeCache[r2]` to be `{newKey: 123}`. Notice that `writeCache[r1]` does not contain `referenceOne`, even though that property will contain a new value in the new object graph - we already know to change it since `dag.referenceOne` is a key in `writeCache`. As before, we only track writes to objects in the _original_ graph, so if we did
 
 ```javascript
 dag.referenceOne = {};
